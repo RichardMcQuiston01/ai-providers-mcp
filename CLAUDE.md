@@ -186,7 +186,7 @@ bun run changeset
 - License Apache-2.0. Funding link in `package.json` and README follows the
   Ko-fi convention used in `ai-providers`.
 - Pin `@richardmcquiston01/ai-providers` to a compatible range (currently
-  `^0.5.4`, the first release whose `checkImageInput` checks the bytes) and note the version in the changelog when it changes.
+  `^0.5.5`; 0.5.4 was the first release whose `checkImageInput` checks the bytes, and 0.5.5 refuses redirects and pins the key in `openai`-based clients) and note the version in the changelog when it changes.
 - Run a secret scan before the first push; repo history is public.
 
 ## README and legal

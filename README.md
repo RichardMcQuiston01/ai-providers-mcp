@@ -24,7 +24,7 @@ Typical clients are Claude Desktop and Claude Code (MCP over stdio), and local a
 
 ## Status
 
-Version 0.1: `list_providers`, `generate_text` and `generate_image` work over stdio and Streamable HTTP (local only, bearer token), and a Docker image and compose file are included. The tool inputs and settings may still change between `0.x` releases; changes are listed in [CHANGELOG.md](CHANGELOG.md). It requires `@richardmcquiston01/ai-providers` 0.5.4 or later in the 0.5 line.
+Version 0.1: `list_providers`, `generate_text` and `generate_image` work over stdio and Streamable HTTP (local only, bearer token), and a Docker image and compose file are included. The tool inputs and settings may still change between `0.x` releases; changes are listed in [CHANGELOG.md](CHANGELOG.md). It requires `@richardmcquiston01/ai-providers` 0.5.5 or later in the 0.5 line.
 
 [Back to Top](#table-of-contents)
 
