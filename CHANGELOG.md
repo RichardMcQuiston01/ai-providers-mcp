@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 0.2.0
+
+### Minor Changes
+
+- feda7b3: Add OpenRouter (`OPENROUTER_API_KEY`) and local OpenAI-protocol text servers: LM Studio (`LMSTUDIO_MODEL`), vLLM (`VLLM_MODEL`), llama.cpp (`LLAMACPP_MODEL`) and any other compatible server (`OPENAI_COMPATIBLE_MODEL` plus `OPENAI_COMPATIBLE_HOST`). Local hosts stay on loopback unless listed in `AI_ALLOWED_HOSTS`. These providers need the optional `openai` package.
+
+### Patch Changes
+
+- 5487190: Require `@richardmcquiston01/ai-providers` `^0.5.5`. Version 0.5.5 makes every client built on the `openai` package (OpenAI, Grok text, OpenRouter, LM Studio, vLLM, llama.cpp and `openai-compatible`) refuse redirects, so a prompt or image can't be forwarded to an origin the host check never saw, and send its own `Authorization` header, so `OPENAI_CUSTOM_HEADERS` in the environment can't replace the configured key.
+- a6b9513: Local OpenAI-protocol servers accept served model names with spaces (vLLM `--served-model-name`), both in configuration and per call. `OPENAI_COMPATIBLE_API_PATH` sets an API path other than `/v1`. The error for a default provider that is not configured now names the variable that enables it. The README and Compose file now explain that a `*_FILE` secret variable must be listed under `environment:`, and that a local server must listen on an address the container can reach.
+
 ## 0.1.1
 
 ### Patch Changes

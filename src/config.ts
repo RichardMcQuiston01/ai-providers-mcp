@@ -96,30 +96,86 @@ function readVariable(env: EnvironmentMap, name: string): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-/** A model name from the environment or a tool call: short, no whitespace or control characters. */
-export function checkModelName(value: string, source: string): Result<string> {
+/** Local OpenAI-protocol servers whose served model names may contain spaces (vLLM `--served-model-name`). */
+export const SPACED_MODEL_PROVIDERS: readonly string[] = [
+  'lmstudio',
+  'vllm',
+  'llamacpp',
+  'openai-compatible',
+];
+
+/**
+ * A model name from the environment or a tool call: short, no control
+ * characters, and no whitespace unless `allowSpaces` permits plain ASCII
+ * spaces inside the name (tabs, newlines and other whitespace never).
+ */
+export function checkModelName(
+  value: string,
+  source: string,
+  allowSpaces: boolean = false
+): Result<string> {
   const trimmed: string = value.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_MODEL_NAME_LENGTH) {
     return err(
       `${source}: model name must be 1 to ${MAX_MODEL_NAME_LENGTH} characters, got ${trimmed.length}.`
     );
   }
-  // eslint-disable-next-line no-control-regex
-  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+  /* eslint-disable no-control-regex */
+  const forbidden: RegExp = allowSpaces
+    ? /[^\S ]|[\u0000-\u001f\u007f]/
+    : /[\s\u0000-\u001f\u007f]/;
+  /* eslint-enable no-control-regex */
+  if (forbidden.test(trimmed)) {
     return err(
-      `${source}: model name must not contain whitespace or control characters.`
+      allowSpaces
+        ? `${source}: model name must not contain control characters or whitespace other than spaces.`
+        : `${source}: model name must not contain whitespace or control characters.`
     );
   }
   return ok(trimmed);
 }
 
-/** Reads and validates an optional model override. */
-function readModel(env: EnvironmentMap, name: string): Result<string | null> {
+/**
+ * An optional API path such as `/inference/v1`: starts with `/`, no query,
+ * fragment, backslash, whitespace or `..` segment. Null when unset.
+ */
+function readApiPath(
+  env: EnvironmentMap,
+  name: string | null
+): Result<string | null> {
+  if (name === null) {
+    return ok(null);
+  }
   const raw: string | null = readVariable(env, name);
   if (raw === null) {
     return ok(null);
   }
-  const checked: Result<string> = checkModelName(raw, name);
+  /* eslint-disable no-control-regex */
+  const invalid: boolean =
+    !raw.startsWith('/') ||
+    raw.length > 200 ||
+    /[\s?#\\\u0000-\u001f\u007f]/.test(raw) ||
+    raw.split('/').includes('..');
+  /* eslint-enable no-control-regex */
+  if (invalid) {
+    return err(
+      `${name}: expected a path that starts with "/" and has no spaces, "?", "#" or "..", e.g. /inference/v1, got "${raw}".`
+    );
+  }
+  return ok(raw);
+}
+
+/** Reads and validates an optional model override. */
+function readModel(
+  env: EnvironmentMap,
+  name: string,
+  allowSpaces: boolean = false
+): Result<string | null> {
+  const raw: string | null = readVariable(env, name);
+  if (raw === null) {
+    return ok(null);
+  }
+  const checked: Result<string> = checkModelName(raw, name, allowSpaces);
   return checked.ok ? ok(checked.value) : checked;
 }
 
@@ -156,7 +212,7 @@ function readList(env: EnvironmentMap, name: string): readonly string[] {
 
 /** A key-based hosted provider: enabled when its key is set. */
 interface HostedSpec {
-  readonly name: 'claude' | 'gemini' | 'openai' | 'grok';
+  readonly name: 'claude' | 'gemini' | 'openai' | 'grok' | 'openrouter';
   readonly keyVariable: string;
   readonly modelVariable: string | null;
   readonly textCapable: boolean;
@@ -193,7 +249,133 @@ const HOSTED_PROVIDERS: readonly HostedSpec[] = [
     textCapable: true,
     imageCapable: true,
   },
+  {
+    name: 'openrouter',
+    keyVariable: 'OPENROUTER_API_KEY',
+    modelVariable: 'OPENROUTER_MODEL',
+    textCapable: true,
+    imageCapable: false,
+  },
 ];
+
+/** A local text server: enabled when its model variable is set. */
+interface LocalSpec {
+  readonly name:
+    'ollama' | 'lmstudio' | 'vllm' | 'llamacpp' | 'openai-compatible';
+  readonly modelVariable: string;
+  readonly hostVariable: string;
+  /** Optional bearer key, for servers started with one. Null for Ollama. */
+  readonly apiKeyVariable: string | null;
+  /** True when the server has no usual port to assume. */
+  readonly hostRequired: boolean;
+  /** Optional variable for an API path other than `/v1`. Null when not offered. */
+  readonly apiPathVariable: string | null;
+}
+
+const LOCAL_PROVIDERS: readonly LocalSpec[] = [
+  {
+    name: 'ollama',
+    modelVariable: 'OLLAMA_MODEL',
+    hostVariable: 'OLLAMA_HOST',
+    apiKeyVariable: null,
+    hostRequired: false,
+    apiPathVariable: null,
+  },
+  {
+    name: 'lmstudio',
+    modelVariable: 'LMSTUDIO_MODEL',
+    hostVariable: 'LMSTUDIO_HOST',
+    apiKeyVariable: 'LMSTUDIO_API_KEY',
+    hostRequired: false,
+    apiPathVariable: null,
+  },
+  {
+    name: 'vllm',
+    modelVariable: 'VLLM_MODEL',
+    hostVariable: 'VLLM_HOST',
+    apiKeyVariable: 'VLLM_API_KEY',
+    hostRequired: false,
+    apiPathVariable: null,
+  },
+  {
+    name: 'llamacpp',
+    modelVariable: 'LLAMACPP_MODEL',
+    hostVariable: 'LLAMACPP_HOST',
+    apiKeyVariable: 'LLAMACPP_API_KEY',
+    hostRequired: false,
+    apiPathVariable: null,
+  },
+  {
+    name: 'openai-compatible',
+    modelVariable: 'OPENAI_COMPATIBLE_MODEL',
+    hostVariable: 'OPENAI_COMPATIBLE_HOST',
+    apiKeyVariable: 'OPENAI_COMPATIBLE_API_KEY',
+    hostRequired: true,
+    apiPathVariable: 'OPENAI_COMPATIBLE_API_PATH',
+  },
+];
+
+interface SharedLocalSettings {
+  readonly model: string;
+  readonly allowedHosts: readonly string[];
+  readonly allowedHostsLabel: string;
+  readonly timeoutMs: number;
+  readonly host?: string;
+}
+
+function buildLocalText(
+  spec: LocalSpec,
+  model: string,
+  host: string | null,
+  apiKey: string | null,
+  apiPath: string | null,
+  allowedHosts: readonly string[],
+  timeoutMs: number
+): TextProviderConfig | null {
+  const shared: SharedLocalSettings = {
+    model,
+    allowedHosts,
+    allowedHostsLabel: 'AI_ALLOWED_HOSTS',
+    timeoutMs,
+    ...(host === null ? {} : { host }),
+  };
+  const keyed: SharedLocalSettings & {
+    readonly apiKey?: string;
+    readonly apiPath?: string;
+  } = {
+    ...shared,
+    ...(apiPath === null ? {} : { apiPath }),
+    ...(apiKey === null ? {} : { apiKey }),
+  };
+  switch (spec.name) {
+    case 'ollama':
+      return { provider: 'ollama', ...shared };
+    case 'lmstudio':
+      return { provider: 'lmstudio', ...keyed };
+    case 'vllm':
+      return { provider: 'vllm', ...keyed };
+    case 'llamacpp':
+      return { provider: 'llamacpp', ...keyed };
+    case 'openai-compatible':
+      return host === null
+        ? null
+        : { provider: 'openai-compatible', ...keyed, host };
+  }
+}
+
+/** What turns each provider on, for messages that tell the operator what to set. */
+const ENABLED_BY: Readonly<Record<string, string>> = Object.fromEntries([
+  ...HOSTED_PROVIDERS.map((spec): [string, string] => [
+    spec.name,
+    spec.keyVariable,
+  ]),
+  ...LOCAL_PROVIDERS.map((spec): [string, string] => [
+    spec.name,
+    spec.hostRequired
+      ? `${spec.modelVariable} and ${spec.hostVariable}`
+      : spec.modelVariable,
+  ]),
+]);
 
 function buildHostedText(
   spec: HostedSpec,
@@ -231,6 +413,13 @@ function buildHostedText(
         timeoutMs,
         ...(model === null ? {} : { model }),
       };
+    case 'openrouter':
+      return {
+        provider: 'openrouter',
+        apiKey,
+        timeoutMs,
+        ...(model === null ? {} : { model }),
+      };
   }
 }
 
@@ -247,6 +436,7 @@ function buildHostedImage(
     case 'grok':
       return { provider: 'grok', apiKey, timeoutMs };
     case 'claude':
+    case 'openrouter':
       return null;
   }
 }
@@ -257,7 +447,8 @@ function chooseDefault(
   variable: string,
   kind: 'text' | 'image',
   validNames: readonly string[],
-  configuredNames: readonly string[]
+  configuredNames: readonly string[],
+  enabledBy: Readonly<Record<string, string>>
 ): Result<string | null> {
   const requested: string | null = readVariable(env, variable);
   if (requested === null) {
@@ -283,7 +474,7 @@ function chooseDefault(
     const configuredLabel: string =
       configuredNames.length === 0 ? 'none' : configuredNames.join(', ');
     return err(
-      `${variable}: ${kind} provider "${name}" is not configured (missing its API key or host setting). Configured: ${configuredLabel}.`
+      `${variable}: ${kind} provider "${name}" is not configured (set ${enabledBy[name] ?? 'its settings'} to enable it). Configured: ${configuredLabel}.`
     );
   }
   return ok(name);
@@ -490,36 +681,57 @@ export function parseConfig(
     }
   }
 
-  // Ollama: enabled by OLLAMA_MODEL. Loopback unless AI_ALLOWED_HOSTS lists the host.
-  const ollamaModel: Result<string | null> = readModel(env, 'OLLAMA_MODEL');
-  if (!ollamaModel.ok) return ollamaModel;
+  // Local servers: each is enabled by its model variable. Loopback unless
+  // AI_ALLOWED_HOSTS lists the host.
   const allowedHosts: readonly string[] = parseAllowedHosts(
     readVariable(env, 'AI_ALLOWED_HOSTS') ?? ''
   );
-  if (ollamaModel.value !== null) {
-    const ollamaHost: string | null = readVariable(env, 'OLLAMA_HOST');
-    if (ollamaHost !== null) {
+  for (const spec of LOCAL_PROVIDERS) {
+    const model: Result<string | null> = readModel(
+      env,
+      spec.modelVariable,
+      SPACED_MODEL_PROVIDERS.includes(spec.name)
+    );
+    if (!model.ok) return model;
+    if (model.value === null) {
+      continue;
+    }
+    const host: string | null = readVariable(env, spec.hostVariable);
+    if (host === null && spec.hostRequired) {
+      return err(
+        `${spec.hostVariable}: required when ${spec.modelVariable} is set (${spec.name} has no usual port to assume), e.g. http://127.0.0.1:8080.`
+      );
+    }
+    if (host !== null) {
       const checkedHost: Result<string> = checkProviderHost(
-        'OLLAMA_HOST',
-        ollamaHost,
-        {
-          allowedHosts,
-          allowedHostsLabel: 'AI_ALLOWED_HOSTS',
-        }
+        spec.hostVariable,
+        host,
+        { allowedHosts, allowedHostsLabel: 'AI_ALLOWED_HOSTS' }
       );
       if (!checkedHost.ok) return checkedHost;
     }
-    textProviders.push({
-      name: 'ollama',
-      config: {
-        provider: 'ollama',
-        model: ollamaModel.value,
-        allowedHosts,
-        allowedHostsLabel: 'AI_ALLOWED_HOSTS',
-        timeoutMs: timeout.value,
-        ...(ollamaHost === null ? {} : { host: ollamaHost }),
-      },
-    });
+    const apiKey: string | null =
+      spec.apiKeyVariable === null
+        ? null
+        : readVariable(env, spec.apiKeyVariable);
+    const apiPath: Result<string | null> = readApiPath(
+      env,
+      spec.apiPathVariable
+    );
+    if (!apiPath.ok) return apiPath;
+    const localConfig: TextProviderConfig | null = buildLocalText(
+      spec,
+      model.value,
+      host,
+      apiKey,
+      apiPath.value,
+      allowedHosts,
+      timeout.value
+    );
+    if (localConfig === null) {
+      return err(`${spec.hostVariable}: required for ${spec.name}.`);
+    }
+    textProviders.push({ name: spec.name, config: localConfig });
   }
 
   const textNames: readonly string[] = textProviders.map(
@@ -533,7 +745,8 @@ export function parseConfig(
     'AI_TEXT_PROVIDER',
     'text',
     TEXT_PROVIDERS,
-    textNames
+    textNames,
+    ENABLED_BY
   );
   if (!defaultText.ok) return defaultText;
   const defaultImage: Result<string | null> = chooseDefault(
@@ -541,7 +754,8 @@ export function parseConfig(
     'AI_IMAGE_PROVIDER',
     'image',
     IMAGE_PROVIDERS,
-    imageNames
+    imageNames,
+    ENABLED_BY
   );
   if (!defaultImage.ok) return defaultImage;
 
