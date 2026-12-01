@@ -1,6 +1,6 @@
 {
   "name": "ai-providers-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server that routes text and image generation to swappable AI providers (Claude, Gemini, OpenAI, Grok and Ollama) via @richardmcquiston01/ai-providers.",
   "keywords": [
     "mcp",
@@ -51,6 +51,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "bun test",
+    "live-check": "bun run scripts/live-check.ts",
     "changeset": "changeset",
     "version-packages": "changeset version"
   },
