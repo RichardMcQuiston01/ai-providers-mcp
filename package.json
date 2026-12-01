@@ -51,6 +51,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "bun test",
+    "live-check": "bun run scripts/live-check.ts",
     "changeset": "changeset",
     "version-packages": "changeset version"
   },

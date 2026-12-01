@@ -364,18 +364,19 @@ function buildLocalText(
 }
 
 /** What turns each provider on, for messages that tell the operator what to set. */
-const ENABLED_BY: Readonly<Record<string, string>> = Object.fromEntries([
-  ...HOSTED_PROVIDERS.map((spec): [string, string] => [
-    spec.name,
-    spec.keyVariable,
-  ]),
-  ...LOCAL_PROVIDERS.map((spec): [string, string] => [
-    spec.name,
-    spec.hostRequired
-      ? `${spec.modelVariable} and ${spec.hostVariable}`
-      : spec.modelVariable,
-  ]),
-]);
+export const PROVIDER_ENABLED_BY: Readonly<Record<string, string>> =
+  Object.fromEntries([
+    ...HOSTED_PROVIDERS.map((spec): [string, string] => [
+      spec.name,
+      spec.keyVariable,
+    ]),
+    ...LOCAL_PROVIDERS.map((spec): [string, string] => [
+      spec.name,
+      spec.hostRequired
+        ? `${spec.modelVariable} and ${spec.hostVariable}`
+        : spec.modelVariable,
+    ]),
+  ]);
 
 function buildHostedText(
   spec: HostedSpec,
@@ -746,7 +747,7 @@ export function parseConfig(
     'text',
     TEXT_PROVIDERS,
     textNames,
-    ENABLED_BY
+    PROVIDER_ENABLED_BY
   );
   if (!defaultText.ok) return defaultText;
   const defaultImage: Result<string | null> = chooseDefault(
@@ -755,7 +756,7 @@ export function parseConfig(
     'image',
     IMAGE_PROVIDERS,
     imageNames,
-    ENABLED_BY
+    PROVIDER_ENABLED_BY
   );
   if (!defaultImage.ok) return defaultImage;
 
@@ -779,6 +780,11 @@ export function parseConfig(
     },
     http: http.value,
   });
+}
+
+/** The command-line arguments after the script name, for tools that take flags. */
+export function readArguments(): readonly string[] {
+  return process.argv.slice(2);
 }
 
 /** Loads configuration from the real process environment. */

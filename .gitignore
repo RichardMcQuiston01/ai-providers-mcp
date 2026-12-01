@@ -35,3 +35,6 @@ next-env.d.ts
 
 # build output
 /dist
+
+# live-check results (generated images)
+/live-check-output

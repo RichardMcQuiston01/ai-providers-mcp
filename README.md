@@ -177,6 +177,18 @@ Example `generate_image` call (arguments). Pass `images` to edit one (the first)
 
 The result is an MCP `image` content block (`data` is base64, `mimeType` comes from the image bytes, not from the provider) and a short text note. `mode` must be one the provider lists; an unknown mode returns the valid ones. For Gemini and OpenAI the mode is the image model. Image providers that need extra settings (ComfyUI, Replicate, fal, Black Forest Labs, Stability, the SD web UI) are not enabled yet.
 
+### Checking your setup
+
+From a source checkout, `bun run live-check` runs this server's real tools against the providers you have configured, to confirm each one works with your keys:
+
+```bash
+bun run live-check --list                       # what would run, and what is not configured
+bun run live-check --run                        # run every configured provider once
+bun run live-check --run --only=claude,ollama   # only these
+```
+
+It reads the same environment as the server (and a git-ignored `.env`), and a provider that is not configured is not run. Each hosted provider gets one short text call or one image edit, nothing is retried, and local servers cost nothing. It also checks that the server refuses an unknown provider and an oversize prompt, and that no result contains your key. Generated images are saved in `live-check-output/` (git-ignored). The report goes to stderr and the exit code is `1` if any check fails.
+
 [Back to Top](#table-of-contents)
 
 ## Tools
