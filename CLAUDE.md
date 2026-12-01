@@ -9,7 +9,8 @@ generation to swappable AI providers through
 [`@richardmcquiston01/ai-providers`](https://github.com/RichardMcQuiston01/ai-providers)
 (`TextGenerator` and `ImageGenerator` interfaces). The provider is chosen in
 configuration, so a client calls the same tool whether the model is Claude,
-Gemini, OpenAI, Grok, OpenRouter, Ollama, LM Studio, vLLM, llama.cpp or another local server.
+Gemini, OpenAI, Grok, OpenRouter, Ollama, LM Studio, vLLM, llama.cpp or another local server for text, and Replicate, fal, Black Forest Labs,
+Stability AI, the Stable Diffusion web UI or ComfyUI for images.
 
 It is generic on purpose. It is not a resume tool, a captioning tool or
 anything consumer-specific. Prompt rules, output checks and the decision to
@@ -95,7 +96,9 @@ Dockerfile, docker-compose.yml, docker-entrypoint.sh
   crash. `npx` does not install optional peers, so the README tells users to
   add one with `npx -y -p ai-providers-mcp -p <sdk> ai-providers-mcp`. Grok
   text, OpenRouter, LM Studio, vLLM, llama.cpp and `openai-compatible` need
-  `openai`; Grok images, Ollama and the HTTP transport need none.
+  `openai`; Grok images, Ollama, the Replicate, fal, Black Forest Labs and
+  Stability AI image providers, the web UI, ComfyUI and the HTTP transport
+  need none.
 - **No database in v1.** If persistence is added later, use Prisma with
   singular table names, snake_case columns, UUID primary keys, and
   `created_at` / `updated_at` on non-join tables.
@@ -113,6 +116,8 @@ Environment variables (a git-ignored `.env`; Bun loads it). Keep
 | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`                 | provider keys (a key enables its provider)                                                                                                 |
 | `CLAUDE_TEXT_MODEL`, `GEMINI_TEXT_MODEL`, `OPENAI_TEXT_MODEL`, `OLLAMA_MODEL`          | model overrides (`OLLAMA_MODEL` also enables Ollama)                                                                                       |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`                                               | OpenRouter (text only)                                                                                                                     |
+| `REPLICATE_API_TOKEN`, `FAL_KEY`, `BFL_API_KEY`, `STABILITY_API_KEY` + `*_IMAGE_MODEL` | hosted image-only providers; the key enables one; the model is optional                                                                    |
+| `SDWEBUI_HOST` (+ `SDWEBUI_MODEL`), `COMFYUI_WORKFLOWS_DIR` (+ `COMFYUI_HOST`)         | local image servers; the host or folder enables one; loopback unless in `AI_ALLOWED_HOSTS`                                                 |
 | `LMSTUDIO_`, `VLLM_`, `LLAMACPP_`, `OPENAI_COMPATIBLE_` + `MODEL` / `HOST` / `API_KEY` | local OpenAI-protocol servers; the model variable enables one; `OPENAI_COMPATIBLE_HOST` is required; `OPENAI_COMPATIBLE_API_PATH` optional |
 | `OLLAMA_HOST`, `AI_ALLOWED_HOSTS`                                                      | local server URL; loopback unless the host is in the allow list                                                                            |
 | `AI_TIMEOUT_MS`                                                                        | per-call timeout                                                                                                                           |

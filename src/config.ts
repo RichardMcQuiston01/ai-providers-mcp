@@ -1,4 +1,5 @@
 // The ONLY file that reads process.env. Everything else gets a ServerConfig.
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,6 +7,7 @@ import {
   checkProviderHost,
   parseAllowedHosts,
 } from '@richardmcquiston01/ai-providers';
+import { directoryWorkflowSource } from '@richardmcquiston01/ai-providers/node';
 import {
   IMAGE_PROVIDERS,
   TEXT_PROVIDERS,
@@ -212,9 +214,21 @@ function readList(env: EnvironmentMap, name: string): readonly string[] {
 
 /** A key-based hosted provider: enabled when its key is set. */
 interface HostedSpec {
-  readonly name: 'claude' | 'gemini' | 'openai' | 'grok' | 'openrouter';
+  readonly name:
+    | 'claude'
+    | 'gemini'
+    | 'openai'
+    | 'grok'
+    | 'openrouter'
+    | 'replicate'
+    | 'fal'
+    | 'bfl'
+    | 'stability';
   readonly keyVariable: string;
+  /** Text model override. Null when the provider has none. */
   readonly modelVariable: string | null;
+  /** Image model override. Null when the provider has none. */
+  readonly imageModelVariable: string | null;
   readonly textCapable: boolean;
   readonly imageCapable: boolean;
 }
@@ -225,6 +239,7 @@ const HOSTED_PROVIDERS: readonly HostedSpec[] = [
     name: 'claude',
     keyVariable: 'ANTHROPIC_API_KEY',
     modelVariable: 'CLAUDE_TEXT_MODEL',
+    imageModelVariable: null,
     textCapable: true,
     imageCapable: false,
   },
@@ -232,6 +247,7 @@ const HOSTED_PROVIDERS: readonly HostedSpec[] = [
     name: 'gemini',
     keyVariable: 'GEMINI_API_KEY',
     modelVariable: 'GEMINI_TEXT_MODEL',
+    imageModelVariable: null,
     textCapable: true,
     imageCapable: true,
   },
@@ -239,6 +255,7 @@ const HOSTED_PROVIDERS: readonly HostedSpec[] = [
     name: 'openai',
     keyVariable: 'OPENAI_API_KEY',
     modelVariable: 'OPENAI_TEXT_MODEL',
+    imageModelVariable: null,
     textCapable: true,
     imageCapable: true,
   },
@@ -246,6 +263,7 @@ const HOSTED_PROVIDERS: readonly HostedSpec[] = [
     name: 'grok',
     keyVariable: 'XAI_API_KEY',
     modelVariable: null,
+    imageModelVariable: null,
     textCapable: true,
     imageCapable: true,
   },
@@ -253,8 +271,41 @@ const HOSTED_PROVIDERS: readonly HostedSpec[] = [
     name: 'openrouter',
     keyVariable: 'OPENROUTER_API_KEY',
     modelVariable: 'OPENROUTER_MODEL',
+    imageModelVariable: null,
     textCapable: true,
     imageCapable: false,
+  },
+  {
+    name: 'replicate',
+    keyVariable: 'REPLICATE_API_TOKEN',
+    modelVariable: null,
+    imageModelVariable: 'REPLICATE_IMAGE_MODEL',
+    textCapable: false,
+    imageCapable: true,
+  },
+  {
+    name: 'fal',
+    keyVariable: 'FAL_KEY',
+    modelVariable: null,
+    imageModelVariable: 'FAL_IMAGE_MODEL',
+    textCapable: false,
+    imageCapable: true,
+  },
+  {
+    name: 'bfl',
+    keyVariable: 'BFL_API_KEY',
+    modelVariable: null,
+    imageModelVariable: 'BFL_IMAGE_MODEL',
+    textCapable: false,
+    imageCapable: true,
+  },
+  {
+    name: 'stability',
+    keyVariable: 'STABILITY_API_KEY',
+    modelVariable: null,
+    imageModelVariable: 'STABILITY_IMAGE_MODEL',
+    textCapable: false,
+    imageCapable: true,
   },
 ];
 
@@ -370,6 +421,8 @@ export const PROVIDER_ENABLED_BY: Readonly<Record<string, string>> =
       spec.name,
       spec.keyVariable,
     ]),
+    ['sdwebui', 'SDWEBUI_HOST'],
+    ['comfyui', 'COMFYUI_WORKFLOWS_DIR'],
     ...LOCAL_PROVIDERS.map((spec): [string, string] => [
       spec.name,
       spec.hostRequired
@@ -383,7 +436,7 @@ function buildHostedText(
   apiKey: string,
   model: string | null,
   timeoutMs: number
-): TextProviderConfig {
+): TextProviderConfig | null {
   switch (spec.name) {
     case 'claude':
       return {
@@ -421,14 +474,22 @@ function buildHostedText(
         timeoutMs,
         ...(model === null ? {} : { model }),
       };
+    case 'replicate':
+    case 'fal':
+    case 'bfl':
+    case 'stability':
+      return null;
   }
 }
 
 function buildHostedImage(
   spec: HostedSpec,
   apiKey: string,
+  model: string | null,
   timeoutMs: number
 ): ImageProviderConfig | null {
+  const modelOption: { readonly model?: string } =
+    model === null ? {} : { model };
   switch (spec.name) {
     case 'gemini':
       return { provider: 'gemini', apiKey, timeoutMs };
@@ -436,10 +497,124 @@ function buildHostedImage(
       return { provider: 'openai', apiKey, timeoutMs };
     case 'grok':
       return { provider: 'grok', apiKey, timeoutMs };
+    // Jobs that are started and polled stop at the same limit as the call.
+    case 'replicate':
+      return {
+        provider: 'replicate',
+        apiKey,
+        timeoutMs,
+        runTimeoutMs: timeoutMs,
+        ...modelOption,
+      };
+    case 'fal':
+      return {
+        provider: 'fal',
+        apiKey,
+        timeoutMs,
+        runTimeoutMs: timeoutMs,
+        ...modelOption,
+      };
+    case 'bfl':
+      return {
+        provider: 'bfl',
+        apiKey,
+        timeoutMs,
+        runTimeoutMs: timeoutMs,
+        ...modelOption,
+      };
+    case 'stability':
+      return { provider: 'stability', apiKey, timeoutMs, ...modelOption };
     case 'claude':
     case 'openrouter':
       return null;
   }
+}
+
+function isExistingDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Local image servers, each enabled by one variable and kept on loopback
+ * unless AI_ALLOWED_HOSTS lists the host: the Stable Diffusion web UI
+ * (`SDWEBUI_HOST`, optional `SDWEBUI_MODEL` checkpoint) and ComfyUI
+ * (`COMFYUI_WORKFLOWS_DIR`, a folder of API-format workflow files that are
+ * its modes, optional `COMFYUI_HOST`).
+ */
+function readLocalImageProviders(
+  env: EnvironmentMap,
+  allowedHosts: readonly string[],
+  timeoutMs: number
+): Result<ProviderSettings<ImageProviderConfig>[]> {
+  const found: ProviderSettings<ImageProviderConfig>[] = [];
+  const hostCheck: {
+    allowedHosts: readonly string[];
+    allowedHostsLabel: string;
+  } = { allowedHosts, allowedHostsLabel: 'AI_ALLOWED_HOSTS' };
+
+  const sdHost: string | null = readVariable(env, 'SDWEBUI_HOST');
+  if (sdHost !== null) {
+    const checked: Result<string> = checkProviderHost(
+      'SDWEBUI_HOST',
+      sdHost,
+      hostCheck
+    );
+    if (!checked.ok) return checked;
+    // Checkpoint names often contain spaces and brackets.
+    const checkpoint: Result<string | null> = readModel(
+      env,
+      'SDWEBUI_MODEL',
+      true
+    );
+    if (!checkpoint.ok) return checkpoint;
+    found.push({
+      name: 'sdwebui',
+      config: {
+        provider: 'sdwebui',
+        host: sdHost,
+        ...hostCheck,
+        timeoutMs,
+        ...(checkpoint.value === null ? {} : { model: checkpoint.value }),
+      },
+    });
+  }
+
+  const workflowsDirectory: string | null = readVariable(
+    env,
+    'COMFYUI_WORKFLOWS_DIR'
+  );
+  if (workflowsDirectory !== null) {
+    if (!isExistingDirectory(workflowsDirectory)) {
+      return err(
+        `COMFYUI_WORKFLOWS_DIR: "${workflowsDirectory}" is not a folder that exists. Point it at a folder of ComfyUI workflow files exported with Export (API), one per mode.`
+      );
+    }
+    const comfyHost: string | null = readVariable(env, 'COMFYUI_HOST');
+    if (comfyHost !== null) {
+      const checked: Result<string> = checkProviderHost(
+        'COMFYUI_HOST',
+        comfyHost,
+        hostCheck
+      );
+      if (!checked.ok) return checked;
+    }
+    found.push({
+      name: 'comfyui',
+      config: {
+        provider: 'comfyui',
+        workflows: directoryWorkflowSource(workflowsDirectory),
+        label: `workflows in ${workflowsDirectory}`,
+        ...hostCheck,
+        runTimeoutMs: timeoutMs,
+        ...(comfyHost === null ? {} : { host: comfyHost }),
+      },
+    });
+  }
+  return ok(found);
 }
 
 /** Checks a default-provider name against the valid names and what is configured. */
@@ -664,16 +839,27 @@ export function parseConfig(
         ? ok(null)
         : readModel(env, spec.modelVariable);
     if (!model.ok) return model;
+    const imageModel: Result<string | null> =
+      spec.imageModelVariable === null
+        ? ok(null)
+        : readModel(env, spec.imageModelVariable);
+    if (!imageModel.ok) return imageModel;
     if (spec.textCapable) {
-      textProviders.push({
-        name: spec.name,
-        config: buildHostedText(spec, apiKey, model.value, timeout.value),
-      });
+      const textConfig: TextProviderConfig | null = buildHostedText(
+        spec,
+        apiKey,
+        model.value,
+        timeout.value
+      );
+      if (textConfig !== null) {
+        textProviders.push({ name: spec.name, config: textConfig });
+      }
     }
     if (spec.imageCapable) {
       const imageConfig: ImageProviderConfig | null = buildHostedImage(
         spec,
         apiKey,
+        imageModel.value,
         timeout.value
       );
       if (imageConfig !== null) {
@@ -734,6 +920,11 @@ export function parseConfig(
     }
     textProviders.push({ name: spec.name, config: localConfig });
   }
+
+  const localImages: Result<ProviderSettings<ImageProviderConfig>[]> =
+    readLocalImageProviders(env, allowedHosts, timeout.value);
+  if (!localImages.ok) return localImages;
+  imageProviders.push(...localImages.value);
 
   const textNames: readonly string[] = textProviders.map(
     (entry): string => entry.name
