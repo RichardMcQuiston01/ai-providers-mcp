@@ -25,9 +25,9 @@ a browser-extension bridge (HTTP, if added; see Open decisions).
 
 Stages 0 to 5 of `ROADMAP.md` are built: config and providers, MCP over
 stdio, Streamable HTTP, `generate_image` and Docker. Stage 6 is the release
-(`0.1.0`). Remaining by hand, because they need real keys: `bun run
-live-check` (not written yet) against one hosted and one local provider, and
-a `claude mcp add` smoke test.
+(`0.1.0`). Remaining by hand, because they need real keys: run `bun run
+live-check --run` (written; see `scripts/`) against one hosted and one local
+provider, and a `claude mcp add` smoke test.
 
 ## Tools
 
@@ -55,6 +55,7 @@ src/
   tools/         one file per tool: schema, handler, registration; imageInput.ts is shared
   transports/    stdio.ts, http.ts (bearer auth, Host/Origin checks, 127.0.0.1 bind), token.ts
   result.ts      re-export Result helpers from ai-providers; do not redefine
+scripts/         live-check.ts (the command), liveChecks.ts (the checks, tested with fakes), testImage.ts; not shipped
 test/            node:test + node:assert, run by bun test; fake generators, no network
 Dockerfile, docker-compose.yml, docker-entrypoint.sh
 ```
@@ -143,6 +144,7 @@ bun run format        # format:check in CI
 bun run test
 bun run build
 bun run changeset
+bun run live-check   # --list first, then --run; hosted providers cost money
 ```
 
 ## Conventions
