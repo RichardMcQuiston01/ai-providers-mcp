@@ -26,6 +26,8 @@ const LOCAL_PROVIDERS: ReadonlySet<string> = new Set([
   'vllm',
   'llamacpp',
   'openai-compatible',
+  'sdwebui',
+  'comfyui',
 ]);
 
 const TEXT_PROMPT: string = 'Say that the connection works.';

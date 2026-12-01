@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -8,7 +11,10 @@ import {
   type EnvironmentMap,
   type ServerConfig,
 } from '../src/config.js';
-import type { TextProviderConfig } from '@richardmcquiston01/ai-providers/providers';
+import type {
+  ImageProviderConfig,
+  TextProviderConfig,
+} from '@richardmcquiston01/ai-providers/providers';
 import type { Result } from '../src/result.js';
 
 function mustParse(env: EnvironmentMap): ServerConfig {
@@ -350,5 +356,159 @@ test('MCP_ALLOWED_HOSTS takes host:port values only', () => {
     'a b:80',
   ]) {
     assert.match(mustFail({ MCP_ALLOWED_HOSTS: bad }), /MCP_ALLOWED_HOSTS/);
+  }
+});
+
+function imageSettings(
+  config: ServerConfig,
+  name: string
+): ImageProviderConfig {
+  const found: ImageProviderConfig | undefined = config.imageProviders.find(
+    (entry): boolean => entry.name === name
+  )?.config;
+  if (found === undefined) {
+    throw new Error(`No image provider named ${name} in the configuration.`);
+  }
+  return found;
+}
+
+test('hosted image providers are enabled by their key, image only, with an optional model', () => {
+  const cases: readonly {
+    name: string;
+    keyVariable: string;
+    modelVariable: string;
+    model: string;
+  }[] = [
+    {
+      name: 'replicate',
+      keyVariable: 'REPLICATE_API_TOKEN',
+      modelVariable: 'REPLICATE_IMAGE_MODEL',
+      model: 'black-forest-labs/flux-kontext-pro',
+    },
+    {
+      name: 'fal',
+      keyVariable: 'FAL_KEY',
+      modelVariable: 'FAL_IMAGE_MODEL',
+      model: 'fal-ai/flux-pro/kontext/max',
+    },
+    {
+      name: 'bfl',
+      keyVariable: 'BFL_API_KEY',
+      modelVariable: 'BFL_IMAGE_MODEL',
+      model: 'flux-kontext-max',
+    },
+    {
+      name: 'stability',
+      keyVariable: 'STABILITY_API_KEY',
+      modelVariable: 'STABILITY_IMAGE_MODEL',
+      model: 'sd3.5-medium',
+    },
+  ];
+  for (const entry of cases) {
+    const plain: ServerConfig = mustParse({
+      [entry.keyVariable]: 'key-12345678',
+    });
+    assert.equal(plain.textProviders.length, 0, entry.name);
+    assert.equal(plain.defaultImageProvider, entry.name);
+    assert.equal(
+      'model' in imageSettings(plain, entry.name),
+      false,
+      `${entry.name} keeps its own default model`
+    );
+
+    const chosen: ServerConfig = mustParse({
+      [entry.keyVariable]: 'key-12345678',
+      [entry.modelVariable]: entry.model,
+    });
+    const settings: ImageProviderConfig = imageSettings(chosen, entry.name);
+    assert.equal('model' in settings ? settings.model : null, entry.model);
+    assert.doesNotMatch(describeConfig(chosen), /key-12345678/);
+  }
+});
+
+test('polling image providers stop at the same limit as the call', () => {
+  const config: ServerConfig = mustParse({
+    REPLICATE_API_TOKEN: 'key-12345678',
+    AI_TIMEOUT_MS: '45000',
+  });
+  const settings: ImageProviderConfig = imageSettings(config, 'replicate');
+  assert.equal(
+    settings.provider === 'replicate' ? settings.runTimeoutMs : 0,
+    45000
+  );
+});
+
+test('several image providers need AI_IMAGE_PROVIDER, and an image model name is checked', () => {
+  const message: string = mustFail({
+    FAL_KEY: 'key-12345678',
+    BFL_API_KEY: 'key-87654321',
+  });
+  assert.match(message, /AI_IMAGE_PROVIDER is not set/);
+  assert.match(message, /fal, bfl/);
+  assert.match(
+    mustFail({ FAL_KEY: 'k', FAL_IMAGE_MODEL: 'bad model' }),
+    /FAL_IMAGE_MODEL/
+  );
+  assert.match(
+    mustFail({ AI_IMAGE_PROVIDER: 'stability' }),
+    /set STABILITY_API_KEY to enable it/
+  );
+});
+
+test('the Stable Diffusion web UI is enabled by its host and stays on loopback unless allowed', () => {
+  const config: ServerConfig = mustParse({
+    SDWEBUI_HOST: 'http://127.0.0.1:7860',
+    SDWEBUI_MODEL: 'v1-5-pruned-emaonly.safetensors [6ce0161689]',
+  });
+  assert.equal(config.defaultImageProvider, 'sdwebui');
+  const settings: ImageProviderConfig = imageSettings(config, 'sdwebui');
+  assert.equal(
+    settings.provider === 'sdwebui' ? settings.model : null,
+    'v1-5-pruned-emaonly.safetensors [6ce0161689]'
+  );
+
+  const remote: string = mustFail({ SDWEBUI_HOST: 'http://gpu-box:7860' });
+  assert.match(remote, /SDWEBUI_HOST/);
+  assert.match(remote, /AI_ALLOWED_HOSTS/);
+  const allowed: ServerConfig = mustParse({
+    SDWEBUI_HOST: 'http://gpu-box:7860',
+    AI_ALLOWED_HOSTS: 'gpu-box',
+  });
+  assert.equal(allowed.imageProviders[0]?.name, 'sdwebui');
+});
+
+test('ComfyUI is enabled by a workflows folder that exists, and its host follows the allow list', () => {
+  const missing: string = mustFail({
+    COMFYUI_WORKFLOWS_DIR: join(tmpdir(), 'no-such-comfyui-workflows-folder'),
+  });
+  assert.match(missing, /COMFYUI_WORKFLOWS_DIR/);
+  assert.match(missing, /not a folder that exists/);
+
+  const directory: string = mkdtempSync(join(tmpdir(), 'comfyui-workflows-'));
+  try {
+    const config: ServerConfig = mustParse({
+      COMFYUI_WORKFLOWS_DIR: directory,
+    });
+    assert.equal(config.defaultImageProvider, 'comfyui');
+    const settings: ImageProviderConfig = imageSettings(config, 'comfyui');
+    assert.equal(
+      settings.provider === 'comfyui' ? settings.label : null,
+      `workflows in ${directory}`
+    );
+
+    const remote: string = mustFail({
+      COMFYUI_WORKFLOWS_DIR: directory,
+      COMFYUI_HOST: 'http://gpu-box:8188',
+    });
+    assert.match(remote, /COMFYUI_HOST/);
+    assert.match(remote, /AI_ALLOWED_HOSTS/);
+    const allowed: ServerConfig = mustParse({
+      COMFYUI_WORKFLOWS_DIR: directory,
+      COMFYUI_HOST: 'http://gpu-box:8188',
+      AI_ALLOWED_HOSTS: 'gpu-box',
+    });
+    assert.equal(allowed.imageProviders[0]?.name, 'comfyui');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -6,6 +9,7 @@ import {
   type TextProviderConfig,
 } from '@richardmcquiston01/ai-providers/providers';
 import type {
+  ImageGenerator,
   TextGenerator,
   TextResult,
 } from '@richardmcquiston01/ai-providers';
@@ -157,4 +161,40 @@ test('real ai-providers: a missing optional peer is a Result, not a crash', asyn
   });
   assert.equal(generated.ok, false);
   assert.match(generated.ok ? '' : generated.error, /@anthropic-ai\/sdk/);
+});
+
+test('every image provider builds from its configuration with the real generators', () => {
+  const directory: string = mkdtempSync(join(tmpdir(), 'comfyui-workflows-'));
+  try {
+    const config: ServerConfig = configFor({
+      REPLICATE_API_TOKEN: 'key-replicate-1',
+      FAL_KEY: 'key-fal-1',
+      BFL_API_KEY: 'key-bfl-1',
+      STABILITY_API_KEY: 'key-stability-1',
+      SDWEBUI_HOST: 'http://127.0.0.1:7860',
+      COMFYUI_WORKFLOWS_DIR: directory,
+      AI_IMAGE_PROVIDER: 'fal',
+      FAL_IMAGE_MODEL: 'fal-ai/flux-pro/kontext/max',
+    });
+    const registry: Result<ProviderRegistry> = createProviderRegistry(config);
+    assert.equal(registry.ok, true, registry.ok ? '' : registry.error);
+    if (!registry.ok) return;
+    const images: ProviderSummary[] = registry.value
+      .listProviders()
+      .filter((summary: ProviderSummary): boolean => summary.kind === 'image');
+    assert.deepEqual(
+      images.map((summary: ProviderSummary): string => summary.name).sort(),
+      ['bfl', 'comfyui', 'fal', 'replicate', 'sdwebui', 'stability']
+    );
+    const fal: ProviderSummary | undefined = images.find(
+      (summary: ProviderSummary): boolean => summary.name === 'fal'
+    );
+    assert.equal(fal?.model, 'fal-ai/flux-pro/kontext/max');
+    assert.equal(fal?.isDefault, true);
+    const picked: Result<ImageGenerator> =
+      registry.value.getImageGenerator('stability');
+    assert.equal(picked.ok, true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

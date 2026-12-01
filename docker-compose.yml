@@ -55,6 +55,21 @@ services:
       OPENAI_COMPATIBLE_HOST: ${OPENAI_COMPATIBLE_HOST:-}
       OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
       OPENAI_COMPATIBLE_API_PATH: ${OPENAI_COMPATIBLE_API_PATH:-}
+      # Hosted image providers (image only, no SDK needed).
+      REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
+      REPLICATE_IMAGE_MODEL: ${REPLICATE_IMAGE_MODEL:-}
+      FAL_KEY: ${FAL_KEY:-}
+      FAL_IMAGE_MODEL: ${FAL_IMAGE_MODEL:-}
+      BFL_API_KEY: ${BFL_API_KEY:-}
+      BFL_IMAGE_MODEL: ${BFL_IMAGE_MODEL:-}
+      STABILITY_API_KEY: ${STABILITY_API_KEY:-}
+      STABILITY_IMAGE_MODEL: ${STABILITY_IMAGE_MODEL:-}
+      # Local image servers. Name the host and allow it in AI_ALLOWED_HOSTS, as for
+      # Ollama. ComfyUI also needs its workflow folder mounted (see the README).
+      SDWEBUI_HOST: ${SDWEBUI_HOST:-}
+      SDWEBUI_MODEL: ${SDWEBUI_MODEL:-}
+      COMFYUI_HOST: ${COMFYUI_HOST:-}
+      COMFYUI_WORKFLOWS_DIR: ${COMFYUI_WORKFLOWS_DIR:-}
       AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-}
       AI_MAX_PROMPT_CHARS: ${AI_MAX_PROMPT_CHARS:-}
@@ -70,6 +85,9 @@ services:
       MCP_ALLOWED_HOSTS: '127.0.0.1:${MCP_HOST_PORT:-8787},localhost:${MCP_HOST_PORT:-8787}${MCP_ALLOWED_HOSTS:+,${MCP_ALLOWED_HOSTS}}'
     volumes:
       - token-data:/data
+      # ComfyUI workflows: mount the folder read-only and set
+      # COMFYUI_WORKFLOWS_DIR=/workflows (see the README).
+      #   - ./workflows:/workflows:ro
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     read_only: true
